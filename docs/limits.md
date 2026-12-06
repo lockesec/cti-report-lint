@@ -52,7 +52,7 @@ What the checks do not catch. The README lists the ones that matter most.
   CVE in the same clause, and treats any
   "no", "not", "never", "without" or "nor" earlier in the clause as negating the claim, so "No
   patch exists and CVE-... is actively exploited in the wild" is not flagged. An attribution
-  cue ("per", "telemetry", "reports") anywhere in a sentence attributes all of it.
+  cue ("per <source>", "reports", "according to") anywhere in a sentence attributes all of it.
 - **No reference file, no identifier check, but the verdict is still PASS.** Without
   `--attack-json` or `--kev-json` those rules cannot run; the result says NOT CHECKED (and
   `--json` carries `identifiers.<kind>.checked: false`) but `verified_ok` and the exit code do
@@ -65,7 +65,7 @@ What the checks do not catch. The README lists the ones that matter most.
   a citation exists and which ceiling applies, not that the finding supports the sentence.
 - **English only**, and the judgment-sentence heuristics are regular expressions: an
   attributed statistic phrased without an attribution cue ("reports", "according
-  to", "per", "telemetry", ...) is treated as the author's own judgment. The report
+  to", "per <source>", ...) is treated as the author's own judgment. The report
   referring to itself ("in this report") is not a cue.
 - **Scale wording and look-alikes can add findings.** A report that describes the likelihood scale
   in other words can be flagged, so phrase it as "the likelihood scale" or "band terms". Reading

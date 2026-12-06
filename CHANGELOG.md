@@ -1,6 +1,6 @@
 # Changelog
 
-## 0.2.0 (unreleased)
+## 0.2.0 (2026-12-06)
 
 Two rules change what blocks. Both were found by running synthetic probe reports against 0.1.1.
 
@@ -19,6 +19,24 @@ Two rules change what blocks. Both were found by running synthetic probe reports
 - A finding-level ceiling issue for trust 1 or CONTESTED names 'no single judgment' instead
   of `None`.
 - The "after" example declares its sources.
+
+### Record fixes
+
+Fewer judgments slip past the rules, and fewer sentences are read as one. A report that passed
+before can now block, and a report with a defanged indicator can stop blocking.
+
+- **Underscore emphasis no longer hides a term.** `_guaranteed_`, `__very likely__` and
+  `_definitely_` were read as part of a longer word. A term inside a snake_case identifier
+  (`TIME_IMPOSSIBLE`) is still not a term.
+- **"almost" and "nearly" excuse only "certainly".** "almost guaranteed", "nearly impossible" and
+  "almost definitely" are absolutes and are flagged.
+- **A bare "telemetry" no longer attributes a sentence**, and "per <unit>" ("per host", "per
+  site") is no longer a source. "per Mandiant" and "per vendor telemetry" still are.
+- **Headings and table rows end a sentence.** A heading ("Threat reports") or a table row no
+  longer lends its attribution or citation to the text after it, in the percentage rule and in the
+  exploited-in-the-wild check. One sentence splitter serves every rule.
+- **A defanged indicator is not a citation.** `evil[dot]com` and `user[at]example[dot]com` are no
+  longer reported as `[dot]` / `[at]` findings that no finding declares.
 
 ## 0.1.1 (2026-11-09)
 

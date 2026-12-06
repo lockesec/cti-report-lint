@@ -213,8 +213,8 @@ def validate_report(path: Path, *, min_5w1h: int = DEFAULT_MIN_5W1H,
         return body_line0 + body.count("\n", 0, off) + 1
     for off, msg in identifiers.malformed_cves(body) + identifiers.check(body, attack, kev):
         issues.append(f"{msg} (line {_at(off)})")
-    claims = sum(1 for s in identifiers._SENT.finditer(body)
-                 if identifiers.EXPLOITED.search(s.group(0)) and identifiers.CVE_ID.search(s.group(0)))
+    claims = sum(1 for a, b in analytic.sentence_spans(body)
+                 if identifiers.EXPLOITED.search(body[a:b]) and identifiers.CVE_ID.search(body[a:b]))
     ids_info = {
         "attack": {"checked": attack is not None,
                    "ids": len(identifiers.ATTACK_ID.findall(body))},

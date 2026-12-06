@@ -22,7 +22,7 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .standards import _ATTRIBUTED_RE, _SELF_REFERENCE_RE
+from .standards import _ATTRIBUTED_RE, _SELF_REFERENCE_RE, sentence_spans
 
 ATTACK_ID = re.compile(r"(?<![\w.])T\d{4}(?:\.\d{3})?(?![\w]|\.\d)")
 # Any digit count: a year of five digits is malformed, and a sequence of eight or more is
@@ -33,8 +33,6 @@ EXPLOITED = re.compile(r"\b(?:actively\s+exploited|exploited\s+in\s+the\s+wild|i
                        r"exploitation\s+in\s+the\s+wild|being\s+exploited|exploited\s+in\s+attacks|"
                        # "could be weaponized" is a guess about the future, not a claim
                        r"(?<!could be )(?<!might be )(?<!may be )(?<!can be )weaponi[sz]ed)\b", re.I)
-# a stop ends a sentence only before whitespace or the end: "FooServer 2.1", "(CVSS 9.8)"
-_SENT = re.compile(r"(?:[^.!?]|[.!?](?=\S))*(?:[.!?]+|$)")
 _NEGATION = re.compile(r"(?i)\b(?:no|not|never|without|neither|nor)\b|n't\b")
 
 
@@ -157,8 +155,8 @@ def check(text: str, attack: AttackRef | None, kev: KevRef | None) -> list[tuple
                     out.append((m.start(), f"attack: {tid} is '{e['name']}' in {tag}, but the "
                                            f"text names it '{said}' ({other})"))
     if kev is not None:
-        for s in _SENT.finditer(text):
-            sent = s.group(0)
+        for s_start, s_end in sentence_spans(text):
+            sent = text[s_start:s_end]
             if not EXPLOITED.search(sent):
                 continue
             flat = re.sub(r"\s+", " ", sent)
@@ -176,7 +174,7 @@ def check(text: str, attack: AttackRef | None, kev: KevRef | None) -> list[tuple
                     cid = c.group(0).upper()
                     if cid in kev.ids:
                         continue
-                    out.append((s.start() + start + c.start(),
+                    out.append((s_start + start + c.start(),
                                 f"cve: {cid} is said to be exploited in the wild, but CISA KEV "
                                 f"{kev.version} does not list it; cite the source of the claim"))
     out.sort()

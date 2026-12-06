@@ -146,14 +146,20 @@ def _spaced(term: str) -> str:
     return ("[\\s" + _INVIS + "-]+").join(word(w) for w in term.split())
 
 
+# Word boundaries are "not next to a letter or digit", not \b: "_" is a word character, so
+# \b let Markdown emphasis (_guaranteed_, __very likely__) hide a term. An underscore that
+# joins two words (TIME_IMPOSSIBLE, is_guaranteed) is an identifier, not emphasis, and still
+# binds the term to its neighbour.
+_B = r"(?<![^\W_])(?<![^\W_]_)"
+_E = r"(?![^\W_])(?!_[^\W_])"
 _TERMS_ALT = "|".join(_spaced(t) for t in sorted(LIKELIHOOD_TERMS, key=len, reverse=True))
 # A hedge is two band terms joined DIRECTLY: "likely to very likely",
 # "likely or very likely", "likely/very likely". An earlier form allowed any
 # text between the terms, so "likely to continue; reinfection is likely" was
 # read as a range, and the lazy scan was quadratic on long input.
 _HEDGE_RE = re.compile(
-    r"\b(?:" + _TERMS_ALT + r")(?:\s+(?:to|or)\s+|\s*[/\u2013\u2014-]\s*)(?:"
-    + _TERMS_ALT + r")\b", re.IGNORECASE)
+    _B + r"(?:" + _TERMS_ALT + r")(?:\s+(?:to|or)\s+|\s*[/\u2013\u2014-]\s*)(?:"
+    + _TERMS_ALT + r")" + _E, re.IGNORECASE)
 _BARE_PCT_RE = re.compile(r"(?<![\d.])\d{1,3}(?:\s?%|\s(?:percent|per\s+cent)\b)",
                           re.IGNORECASE)
 # 0% and 100% need no trailing \b: "%" is not a word character, so a \b
@@ -161,12 +167,12 @@ _BARE_PCT_RE = re.compile(r"(?<![\d.])\d{1,3}(?:\s?%|\s(?:percent|per\s+cent)\b)
 # canonical "100% certain" never fired. A negated absolute ("not
 # guaranteed", "isn't impossible") is the honest phrasing, not the claim.
 _ABSOLUTE_RE = re.compile(
-    r"(?<![\d.])(?:0|100)(?:\.0+)?(?:\s?%|\s(?:percent|per\s+cent)\b)|"
-    r"\b(?:no\s+chance\s+whatsoever|absolutely\s+certain|virtually\s+certain|no\s+doubt|"
+    r"(?<![\d.])(?:0|100)(?:\.0+)?(?:\s?%|\s(?:percent|per\s+cent)" + _E + r")|"
+    + _B + r"(?:no\s+chance\s+whatsoever|absolutely\s+certain|virtually\s+certain|no\s+doubt|"
     r"impossible(?![\s-]+travel\b)|guaranteed|"
     # certainty adverbs with no band: "certainly TeamPCP" claims what "almost certainly" grades
     r"certainly|definitely|undoubtedly|unquestionably|conclusively|"
-    r"without\s+(?:a|any)\s+doubt|beyond\s+(?:a|any)\s+doubt)\b",
+    r"without\s+(?:a|any)\s+doubt|beyond\s+(?:a|any)\s+doubt)" + _E,
     re.IGNORECASE)
 # The negation is checked in Python, not by a lookbehind: report prose is
 # hard-wrapped, so "not\nguaranteed" must read like "not guaranteed", and a
@@ -196,13 +202,16 @@ def _negated(text: str, pos: int) -> bool:
 
 def _banded(text: str, pos: int) -> bool:
     """True when "almost" or "nearly" comes just before text[pos]: "almost certainly" is the
-    top ICD 203 band, not an absolute."""
+    top ICD 203 band, not an absolute. Only "certainly" has a band; "almost guaranteed" is
+    still an absolute."""
     head = re.sub(r"\s+", " ", text[max(0, pos - 12):pos]).lower()
     return re.search(r"(?:^|[^a-z])(?:almost|nearly) $", head) is not None
 
 
 def _excused(text: str, m: "re.Match") -> bool:
-    return m.group(0)[0].isalpha() and (_negated(text, m.start()) or _banded(text, m.start()))
+    said = m.group(0)
+    return said[0].isalpha() and (_negated(text, m.start())
+                                  or (said.lower() == "certainly" and _banded(text, m.start())))
 
 
 def _has_absolute(text: str) -> bool:
@@ -228,8 +237,11 @@ _JUDGMENT_CUE_RE = re.compile(
 _SELF_REFERENCE_RE = re.compile(r"\b(?:(?:this|our|the present)\s+report|we\s+attribute)\b",
                                 re.IGNORECASE)
 _ATTRIBUTED_RE = re.compile(
-    r"\b(reports?|reported|reporting|according to|per\s+(?!(?:cent|year|annum|day|month|week|hour|minute|second|our|se)\b)\w+|cites?|cited|"
-    r"telemetry|survey(ed)?|attributes?|attributed)\b", re.IGNORECASE)
+    r"\b(reports?|reported|reporting|according to|per\s+(?!(?:cent|year|annum|day|month|week|hour|minute|second|our|se|"
+    r"host|hosts|site|sites|user|users|device|devices|endpoint|endpoints|machine|machines|server|servers|"
+    r"incident|incidents|victim|victims|attack|attacks|case|cases|sector|sectors|capita|request|requests|"
+    r"sample|samples|campaign|campaigns|actor|actors|employee|employees|account|accounts)\b)\w+|"
+    r"cites?|cited|survey(ed)?|attributes?|attributed)\b", re.IGNORECASE)
 
 
 # Band terms as they appear in prose, with ICD 203's synonyms and the common "highly likely".
@@ -247,11 +259,17 @@ PROSE_SYNONYMS = {
 }
 _CANON = {surface: canon for canon, forms in PROSE_SYNONYMS.items() for surface in forms}
 _PROSE_TERM_RE = re.compile(
-    r"\b(?:" + "|".join(_spaced(t) for t in sorted(_CANON, key=len, reverse=True)) + r")\b",
+    _B + r"(?:" + "|".join(_spaced(t) for t in sorted(_CANON, key=len, reverse=True)) + r")" + _E,
     re.IGNORECASE)
 # A sentence also ends at a blank line and before a heading or list item, which carry no full
 # stop: a heading saying "Threat reports" must not read as attributing the sentence under it.
-_SENTENCE_RE = re.compile(r"(?m:^[ \t]*#{1,6}[ \t][^\n]*(?:\n+|$))|(?:[^.!?\n]|[.!?]+(?=[^\s\[])|\n(?![ \t]*(?:\n|#{1,6}[ \t]|[-*+] |\d+\. )))*(?:[.!?]+|\n+|$)")
+# A Markdown table row is a sentence of its own: the rows carry unrelated claims.
+_SENTENCE_RE = re.compile(r"(?m:^[ \t]*#{1,6}[ \t][^\n]*(?:\n+|$))|(?m:^[ \t]*\|[^\n]*(?:\n+|$))|(?:[^.!?\n]|[.!?]+(?=[^\s\[])|\n(?![ \t]*(?:\n|#{1,6}[ \t]|\||[-*+] |\d+\. )))*(?:[.!?]+|\n+|$)")
+
+
+def sentence_spans(text: str) -> list[tuple[int, int]]:
+    """(start, end) of each sentence in `text`: the one splitter every rule uses."""
+    return [(m.start(), m.end()) for m in _SENTENCE_RE.finditer(text) if m.end() > m.start()]
 # A sentence about the scale itself ("the likelihood scale runs from ... to ...") is not a
 # judgment.
 # "scale", "band" and "term" alone are ordinary words ("in the long term", "large-scale"), so
@@ -276,8 +294,10 @@ def _closes(text: str, m: "re.Match") -> bool:
     return close in (tail if end < 0 else tail[:end])
 
 
-_CITATION_RE = re.compile(r"\[([A-Za-z][A-Za-z0-9-]*)\](?![\[(:])")
-_LEADING_CITATIONS = re.compile(r"[ \t]*(?:\[[A-Za-z][A-Za-z0-9-]*\](?![\[(:])[ \t]*)+")
+# A defanged indicator ("evil[dot]com", "user[at]example[dot]com") is not a citation: a citation
+# is not followed directly by more text.
+_CITATION_RE = re.compile(r"\[([A-Za-z][A-Za-z0-9-]*)\](?![\w\[(:])")
+_LEADING_CITATIONS = re.compile(r"[ \t]*(?:\[[A-Za-z][A-Za-z0-9-]*\](?![\w\[(:])[ \t]*)+")
 _NOT_PROSE = re.compile(r"(?s:<!--.*?(?:-->|\Z))|(?ms:^[ \t]*```.*?(?:^[ \t]*```[^\n]*$|\Z))|`[^`\n]*`|(?m:^[ \t]*\[[^\]\n]*\]:[^\n]*$)")
 
 
@@ -286,7 +306,7 @@ def citation_index(text: str):
     the sentence, or on the same line right after its full stop. Code, HTML comments, link definitions, and
     [id][ref], [id](url) and [id]: forms are not citations. Linear: one pass over the text."""
     masked = _NOT_PROSE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
-    spans = [(m.start(), m.end()) for m in _SENTENCE_RE.finditer(masked) if m.end() > m.start()]
+    spans = sentence_spans(masked)
     cites: list = [[] for _ in spans]
     for k, (a, b) in enumerate(spans):
         lead = _LEADING_CITATIONS.match(masked, a, b)
@@ -315,7 +335,7 @@ def confidence_terms(text: str) -> list:
     real reports word their strongest claims, and they need evidence just the same. Low confidence,
     a denied one and someone else's are left out."""
     text = text.translate(_LOOKALIKES)
-    spans = [(m.start(), m.end()) for m in _SENTENCE_RE.finditer(text) if m.end() > m.start()]
+    spans = sentence_spans(text)
     starts = [a for a, _ in spans]
     out = []
     for m in _CONFIDENCE_RE.finditer(text):
@@ -337,7 +357,7 @@ def prose_terms(text: str) -> list[tuple[int, str, str]]:
     attributes the judgment to a source ("according to", "reports", "attributes") or talks
     about the scale itself. Linear: one pass for sentences, one for terms."""
     text = text.translate(_LOOKALIKES)
-    spans = [(m.start(), m.end()) for m in _SENTENCE_RE.finditer(text) if m.end() > m.start()]
+    spans = sentence_spans(text)
     starts = [a for a, _ in spans]
     skip: dict[int, bool] = {}
     out = []
@@ -361,35 +381,24 @@ def prose_terms(text: str) -> list[tuple[int, str, str]]:
     return out
 
 
-def _sentences(text: str) -> list[str]:
-    # Normalize whitespace first. Report prose is hard-wrapped mid-sentence,
-    # and a per-line scope would separate the judgment cue from the number.
-    flat = re.sub(r"\s+", " ", text)
-    return re.split(r"(?<=[.!?])\s+", flat)
-
-
 HEDGE = "hedged likelihood range (use ONE term per judgment)"
 BARE_PCT = "bare percentage (false precision — use a band term)"
 ABSOLUTE = "0/100 or absolute language (no evidence supports certainty)"
-_BOUNDARY_RE = re.compile(r"(?<=[.!?])\s+")
 
 
 def judgment_locations(text: str) -> list[tuple[int, str, str]]:
     """(offset, problem, matched text) for every occurrence of the three malpractices: a
     hedged range, a bare percentage in the author's own judgment sentence (not one attributed
-    to a source), and 0/100 or absolute language that is not negated. Sentences end at
-    `.`, `!` or `?` followed by white space, as before; offsets are into ``text``."""
+    to a source), and 0/100 or absolute language that is not negated. Sentences are the
+    spans of `sentence_spans`; offsets are into ``text``."""
     text = text.translate(_LOOKALIKES)
     out = [(m.start(), HEDGE, m.group(0)) for m in _HEDGE_RE.finditer(text)]
-    a = 0
-    bounds = [m.end() for m in _BOUNDARY_RE.finditer(text)] + [len(text)]
-    for b in bounds:
+    for a, b in sentence_spans(text):
         sent = text[a:b]
         flat = re.sub(r"\s+", " ", sent)
         if (_JUDGMENT_CUE_RE.search(flat)
                 and not _ATTRIBUTED_RE.search(_SELF_REFERENCE_RE.sub(" ", flat))):
             out += [(a + m.start(), BARE_PCT, m.group(0)) for m in _BARE_PCT_RE.finditer(sent)]
-        a = b
     for m in _ABSOLUTE_RE.finditer(text):
         if _excused(text, m):
             continue
